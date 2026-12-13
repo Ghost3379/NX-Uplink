@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nx.uplink.ui.components.TacticalSmiley
@@ -14,10 +15,11 @@ import com.nx.uplink.ui.theme.*
 
 @Composable
 fun DeviceCareCard(
-    statusTitle: String = "Good",
-    statusSubtitle: String = "No battery or sensor issues",
+    statusTitle: String = "Nominal",
+    statusSubtitle: String = "Link active",
+    actionLabel: String = "OPTIMISE NOW",
     isOptimal: Boolean = true,
-    onOptimiseClicked: () -> Unit
+    onActionClicked: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -25,20 +27,18 @@ fun DeviceCareCard(
             .padding(top = 8.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Clean Minimal Monochrome Vector Face (Matching Samsung One UI Style)
         TacticalSmiley(
             size = 92.dp,
-            tintColor = AmberBright,
+            tintColor = if (isOptimal) AmberBright else TextSecondary,
             isHappy = isOptimal
         )
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Large Status Verdict (Circuit Forem Cyberpunk Font)
         Text(
             text = statusTitle.uppercase(),
             color = TextPrimary,
-            fontSize = 32.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = CircuitForem,
             letterSpacing = 2.sp
@@ -46,20 +46,19 @@ fun DeviceCareCard(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Clean 1-Line Subtitle (Typewriter Font)
         Text(
             text = statusSubtitle,
             color = TextSecondary,
             fontSize = 13.sp,
             fontFamily = TypewriterFont,
-            fontWeight = FontWeight.Normal
+            fontWeight = FontWeight.Normal,
+            textAlign = TextAlign.Center
         )
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // Amber Pill Button: "OPTIMISE NOW"
         Button(
-            onClick = onOptimiseClicked,
+            onClick = onActionClicked,
             modifier = Modifier
                 .fillMaxWidth(0.60f)
                 .height(44.dp),
@@ -70,7 +69,7 @@ fun DeviceCareCard(
             )
         ) {
             Text(
-                text = "OPTIMISE NOW",
+                text = actionLabel,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = CircuitForem,

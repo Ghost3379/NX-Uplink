@@ -3,7 +3,6 @@ package com.nx.uplink.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,30 +14,45 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.nx.uplink.data.ConnectionState
 import com.nx.uplink.ui.theme.*
 
 /**
- * Tactical device quick-view popup dialog.
- * Displays live battery status, firmware version, device ID, and hardware telemetry.
+ * Tactical device quick-view popup dialog populated from live BLE telemetry & sys.info.
  */
 @Composable
 fun DeviceQuickViewDialog(
-    deviceName: String = "NX-ISD",
-    deviceType: String = "Tactical Biometric Watch",
-    batteryPercent: Int = 94,
-    batteryVoltage: String = "4.12 V",
-    softwareVersion: String = "ISD-Core v1.4.2",
-    deviceId: String = "NX-ISD-0042",
-    macAddress: String = "SIM:E4:65:B8:21:40",
-    hardwareRev: String = "v1.4 (Production)",
+    deviceName: String,
+    deviceType: String,
+    connectionState: ConnectionState,
+    batteryPercent: Int?,
+    batteryVoltage: String,
+    isCharging: Boolean,
+    softwareVersion: String,
+    deviceId: String,
+    macAddress: String,
+    hardwareRev: String,
+    pcbCode: String?,
+    storageLabel: String,
+    rtcLabel: String,
+    rssiDbm: Int?,
+    onDisconnect: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val (badgeText, badgeColor) = when (connectionState) {
+        ConnectionState.CONNECTED -> "CONNECTED" to NominalGreen
+        ConnectionState.CONNECTING -> "CONNECTING" to CautionYellow
+        ConnectionState.RECONNECTING -> "RECONNECTING" to AmberBright
+        ConnectionState.DISCONNECTED -> "OFFLINE" to TextDim
+    }
+
+    val clampedBattery = (batteryPercent ?: 0).coerceIn(0, 100)
+
     Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
@@ -52,7 +66,6 @@ fun DeviceQuickViewDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header: Device Name + Status
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -62,7 +75,7 @@ fun DeviceQuickViewDialog(
                         Text(
                             text = deviceName,
                             fontFamily = CircuitForem,
-                            fontSize = 22.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = AmberBright,
                             letterSpacing = 1.sp
@@ -75,33 +88,32 @@ fun DeviceQuickViewDialog(
                         )
                     }
 
-                    // Connected Status Badge
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .background(OledBlack, RoundedCornerShape(6.dp))
-                            .border(1.dp, NominalGreen.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                            .border(1.dp, badgeColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
-                                .background(NominalGreen, CircleShape)
+                                .background(badgeColor, CircleShape)
                         )
                         Text(
-                            text = "CONNECTED",
+                            text = badgeText,
                             fontFamily = TypewriterFont,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NominalGreen
+                            color = badgeColor
                         )
                     }
                 }
 
                 HorizontalDivider(color = TacticalBorder, thickness = 1.dp)
 
-                // Battery Section Card
+                // Live Battery Card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -129,7 +141,7 @@ fun DeviceQuickViewDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "$batteryPercent%",
+                                    text = if (batteryPercent != null && batteryPercent >= 0) "$batteryPercent%" else "--%",
                                     fontFamily = CircuitForem,
                                     fontSize = 28.sp,
                                     fontWeight = FontWeight.Bold,
@@ -144,14 +156,13 @@ fun DeviceQuickViewDialog(
                                 )
                             }
                             Text(
-                                text = "MAX17048 Fuel Gauge • Normal Drain",
+                                text = if (isCharging) "MAX17048 • Charging" else "MAX17048 Fuel Gauge",
                                 fontFamily = TypewriterFont,
                                 fontSize = 10.sp,
-                                color = TextDim
+                                color = if (isCharging) NominalGreen else TextDim
                             )
                         }
 
-                        // Battery Level Indicator Graphic
                         Box(
                             modifier = Modifier.size(width = 44.dp, height = 24.dp),
                             contentAlignment = Alignment.Center
@@ -161,7 +172,6 @@ fun DeviceQuickViewDialog(
                                 val bodyWidth = size.width - 4.dp.toPx()
                                 val bodyHeight = size.height
 
-                                // Battery outline
                                 drawRoundRect(
                                     color = AmberBright,
                                     topLeft = Offset(0f, 0f),
@@ -169,28 +179,28 @@ fun DeviceQuickViewDialog(
                                     cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
                                     style = Stroke(stroke)
                                 )
-                                // Battery terminal bump
                                 drawRoundRect(
                                     color = AmberBright,
                                     topLeft = Offset(bodyWidth, bodyHeight * 0.28f),
                                     size = Size(3.dp.toPx(), bodyHeight * 0.44f),
                                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                                 )
-                                // Battery fill level
                                 val fillPadding = 2.5.dp.toPx()
-                                val fillWidth = (bodyWidth - fillPadding * 2) * (batteryPercent / 100f)
-                                drawRoundRect(
-                                    color = NominalGreen,
-                                    topLeft = Offset(fillPadding, fillPadding),
-                                    size = Size(fillWidth, bodyHeight - fillPadding * 2),
-                                    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-                                )
+                                val fillWidth = (bodyWidth - fillPadding * 2) * (clampedBattery / 100f)
+                                if (fillWidth > 0f) {
+                                    drawRoundRect(
+                                        color = if (clampedBattery <= 15) AlertRed else NominalGreen,
+                                        topLeft = Offset(fillPadding, fillPadding),
+                                        size = Size(fillWidth, bodyHeight - fillPadding * 2),
+                                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // General Device Information Table
+                // Real Hardware Info Table
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -200,34 +210,65 @@ fun DeviceQuickViewDialog(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    QuickViewInfoRow(label = "Software", value = softwareVersion)
+                    QuickViewInfoRow(label = "Firmware", value = softwareVersion)
                     QuickViewInfoRow(label = "Device ID", value = deviceId)
                     QuickViewInfoRow(label = "Hardware Rev", value = hardwareRev)
-                    QuickViewInfoRow(label = "MAC / Link", value = macAddress)
-                    QuickViewInfoRow(label = "RTC Timekeeper", value = "RV-3028 (Synced)")
-                    QuickViewInfoRow(label = "Storage", value = "MicroSD (4-bit SDMMC)")
+                    QuickViewInfoRow(label = "PCB Code", value = pcbCode ?: "Unregistered")
+                    QuickViewInfoRow(label = "BLE Address", value = macAddress)
+                    QuickViewInfoRow(label = "Signal", value = rssiDbm?.let { "$it dBm" } ?: "--")
+                    QuickViewInfoRow(label = "RTC Clock", value = rtcLabel)
+                    QuickViewInfoRow(label = "Storage", value = storageLabel)
                 }
 
-                // Close Button
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = TacticalSurface,
-                        contentColor = TextPrimary
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .border(1.dp, TacticalBorder, RoundedCornerShape(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Close",
-                        fontFamily = TypewriterFont,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextPrimary
-                    )
+                    if (connectionState != ConnectionState.DISCONNECTED) {
+                        Button(
+                            onClick = {
+                                onDisconnect()
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TacticalSurface,
+                                contentColor = AlertRed
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .border(1.dp, AlertRed.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        ) {
+                            Text(
+                                text = "Disconnect",
+                                fontFamily = TypewriterFont,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TacticalSurface,
+                            contentColor = TextPrimary
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .border(1.dp, TacticalBorder, RoundedCornerShape(8.dp))
+                    ) {
+                        Text(
+                            text = "Close",
+                            fontFamily = TypewriterFont,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimary
+                        )
+                    }
                 }
             }
         }

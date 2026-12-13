@@ -12,8 +12,8 @@ android {
         applicationId = "com.nx.uplink"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-ALPHA"
+        versionCode = 2
+        versionName = "0.2.0-ALPHA"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -60,6 +60,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

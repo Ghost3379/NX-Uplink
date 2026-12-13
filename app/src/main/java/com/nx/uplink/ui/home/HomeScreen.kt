@@ -20,6 +20,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nx.uplink.ble.UplinkRepository
+import com.nx.uplink.data.ConnectionState
+import com.nx.uplink.data.DeviceInfo
+import com.nx.uplink.data.SavedDevice
+import com.nx.uplink.data.TelemetrySnapshot
 import com.nx.uplink.ui.components.DeviceQuickViewDialog
 import com.nx.uplink.ui.components.TacticalBackgroundGrid
 import com.nx.uplink.ui.components.TacticalHamburgerButton
@@ -28,23 +33,72 @@ import com.nx.uplink.ui.theme.*
 
 @Composable
 fun HomeScreen(
+    device: SavedDevice?,
+    connectionState: ConnectionState,
+    deviceInfo: DeviceInfo?,
+    telemetry: TelemetrySnapshot?,
+    rssi: Int?,
     onOpenDrawer: () -> Unit = {},
-    onNavigateFleet: () -> Unit = {}
+    onNavigateFleet: () -> Unit = {},
+    onReconnect: () -> Unit = {},
+    onDisconnect: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var activeSubMenu by remember { mutableStateOf<String?>(null) }
-    var statusTitle by remember { mutableStateOf("Good") }
-    var statusSubtitle by remember { mutableStateOf("No battery or sensor issues") }
     var showQuickView by remember { mutableStateOf(false) }
 
-    // Intercept physical/gesture back button:
-    // If in sub-menu -> exit to hub
-    // If in hub -> exit to Device Fleet start screen
     BackHandler(enabled = true) {
         if (activeSubMenu != null) {
             activeSubMenu = null
         } else {
             onNavigateFleet()
+        }
+    }
+
+    val displayName = deviceInfo?.deviceId?.ifBlank { null } ?: device?.deviceId ?: device?.name ?: "NX-ISD"
+    val battPct = telemetry?.battPercent?.takeIf { it >= 0 }
+    val battVoltStr = telemetry?.let { String.format("%.2f V", it.voltage) } ?: "-- V"
+
+    val statusDotColor = when (connectionState) {
+        ConnectionState.CONNECTED -> NominalGreen
+        ConnectionState.CONNECTING -> CautionYellow
+        ConnectionState.RECONNECTING -> AmberBright
+        ConnectionState.DISCONNECTED -> TextDim
+    }
+
+    val (careTitle, careSubtitle, careAction, careOptimal) = when (connectionState) {
+        ConnectionState.DISCONNECTED -> Quad(
+            "Offline",
+            "Device disconnected • background link paused",
+            "RECONNECT",
+            false
+        )
+        ConnectionState.CONNECTING -> Quad(
+            "Linking",
+            "Establishing BLE GATT connection…",
+            "RETRY",
+            false
+        )
+        ConnectionState.RECONNECTING -> Quad(
+            "Standby",
+            "Auto-reconnecting in background when in range",
+            "RETRY NOW",
+            false
+        )
+        ConnectionState.CONNECTED -> {
+            val lowBatt = battPct != null && battPct <= 15
+            val sensorCount = deviceInfo?.sensors?.onlineCount
+            val rtcStr = telemetry?.rtcTime?.takeIf { it != "--:--:--" }
+            val sub = buildString {
+                if (sensorCount != null) append("$sensorCount/6 sensors online")
+                else append("BLE link active")
+                if (rtcStr != null) append(" • $rtcStr")
+            }
+            if (lowBatt) {
+                Quad("Low Power", "Battery at $battPct% ($battVoltStr)", "SYNC NOW", false)
+            } else {
+                Quad("Nominal", sub, "SYNC & REFRESH", true)
+            }
         }
     }
 
@@ -58,17 +112,16 @@ fun HomeScreen(
             label = "SubMenuNavigation"
         ) { currentSubMenu ->
             if (currentSubMenu != null) {
-                // Dedicated Tactical Sub-Menu View (No popup dialog!)
                 SubMenuScreen(
                     nodeId = currentSubMenu,
+                    device = device,
+                    connectionState = connectionState,
+                    deviceInfo = deviceInfo,
+                    telemetry = telemetry,
                     onBackClicked = { activeSubMenu = null }
                 )
             } else {
-                // Main WayneTech Hub Screen
-                Box(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    // Subtle Arkham Origins Ambient Grid Layer
+                Box(modifier = Modifier.fillMaxSize()) {
                     TacticalBackgroundGrid()
 
                     Column(
@@ -79,7 +132,7 @@ fun HomeScreen(
                             .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // TOP BAR: Hamburger button (3 lines) on left, Title center, Fleet switcher on right
+                        // Top Bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -87,20 +140,18 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            TacticalHamburgerButton(
-                                onClick = onOpenDrawer
-                            )
+                            TacticalHamburgerButton(onClick = onOpenDrawer)
 
                             Text(
-                                text = "NX-ISD",
+                                text = displayName,
                                 fontFamily = CircuitForem,
-                                fontSize = 20.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AmberBright,
-                                letterSpacing = 2.sp
+                                letterSpacing = 1.5.sp
                             )
 
-                            // Device quick-view pill button at top right
+                            // Live Status + Battery Info Pill
                             Box(
                                 modifier = Modifier
                                     .background(TacticalSurfaceElevated, shape = RoundedCornerShape(8.dp))
@@ -115,10 +166,10 @@ fun HomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(7.dp)
-                                            .background(NominalGreen, CircleShape)
+                                            .background(statusDotColor, CircleShape)
                                     )
                                     Text(
-                                        text = "94%",
+                                        text = battPct?.let { "$it%" } ?: "--%",
                                         fontFamily = TypewriterFont,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -138,23 +189,29 @@ fun HomeScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // ZONE 1: Minimalist Health Care Overview (Monochrome Vector Smiley + Verdict + Optimise)
+                        // ZONE 1: Live Health & Link Status Overview
                         DeviceCareCard(
-                            statusTitle = statusTitle,
-                            statusSubtitle = statusSubtitle,
-                            onOptimiseClicked = {
-                                statusTitle = "Optimized"
-                                statusSubtitle = "NX-SDS audit passed • RTC synced"
-                                Toast.makeText(context, "Optimised watch state", Toast.LENGTH_SHORT).show()
+                            statusTitle = careTitle,
+                            statusSubtitle = careSubtitle,
+                            actionLabel = careAction,
+                            isOptimal = careOptimal,
+                            onActionClicked = {
+                                if (connectionState == ConnectionState.CONNECTED) {
+                                    UplinkRepository.syncRtcNow()
+                                    UplinkRepository.refreshNow()
+                                    Toast.makeText(context, "Synced RTC & refreshed telemetry", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    onReconnect()
+                                }
                             }
                         )
 
                         Spacer(modifier = Modifier.height(36.dp))
 
-                        // ZONE 2: Arkham Knight WayneTech 5-Hexagon Cluster
+                        // ZONE 2: WayneTech 5-Hexagon Subsystem Cluster
                         HexSubsystemHub(
                             onNodeSelected = { nodeKey ->
-                                activeSubMenu = nodeKey // Open dedicated sub-menu view
+                                activeSubMenu = nodeKey
                             }
                         )
 
@@ -167,15 +224,28 @@ fun HomeScreen(
 
     if (showQuickView) {
         DeviceQuickViewDialog(
-            deviceName = "NX-ISD",
-            deviceType = "Tactical Biometric Watch",
-            batteryPercent = 94,
-            batteryVoltage = "4.12 V",
-            softwareVersion = "ISD-Core v1.4.2",
-            deviceId = "NX-ISD-0042",
-            macAddress = "SIM:E4:65:B8:21:40",
-            hardwareRev = "v1.4 (Production)",
+            deviceName = displayName,
+            deviceType = device?.deviceType?.label ?: "Tactical Biometric Watch",
+            connectionState = connectionState,
+            batteryPercent = battPct,
+            batteryVoltage = battVoltStr,
+            isCharging = telemetry?.charging ?: false,
+            softwareVersion = deviceInfo?.fwVersion ?: device?.fwVersion ?: "Waiting for handshake…",
+            deviceId = deviceInfo?.deviceId?.ifBlank { null } ?: device?.deviceId ?: displayName,
+            macAddress = device?.address ?: "--",
+            hardwareRev = deviceInfo?.hwRev ?: device?.hwRev ?: "Detecting…",
+            pcbCode = device?.pcbCode,
+            storageLabel = deviceInfo?.let {
+                "${it.storage} (${if (it.sdReady) "Online" else "Unmounted"})"
+            } ?: device?.storageName ?: "--",
+            rtcLabel = telemetry?.let {
+                if (it.rtcTime != "--:--:--") "${it.rtcTime} (${it.rtcDate})" else "Not synced"
+            } ?: "--",
+            rssiDbm = rssi,
+            onDisconnect = onDisconnect,
             onDismiss = { showQuickView = false }
         )
     }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
